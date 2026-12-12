@@ -316,7 +316,7 @@
   function actionButtons(label, func, args, sendUg, onDone, opts) {
     opts = opts || {};
     var note = h("p", { class: "form-note", "aria-live": "polite" });
-    var btn = h("button", { class: "btn", type: "button", text: label });
+    var btn = h("button", { class: "btn" + (opts.cls ? " " + opts.cls : ""), type: "button", text: label });
     if (opts.disabledReason) { btn.disabled = true; note.textContent = opts.disabledReason; }
     btn.addEventListener("click", async function () {
       if (typeof args === "function") {
@@ -333,7 +333,7 @@
       try {
         await callRealm(func, a, sendUg);
         note.textContent = "";
-        toast(label + ": done. It can take a few seconds to show up.");
+        toast(opts.done || (label + ": done. It can take a few seconds to show up."));
         setTimeout(function () { refreshMe().then(drawWallet); onDone && onDone(); }, 2500);
       } catch (e) {
         note.className = "form-note bad";
@@ -349,7 +349,7 @@
         copy(gnokeyCommand(a.func || func, a.args || args, a.send !== undefined ? a.send : sendUg), "gnokey command copied.");
       }
     });
-    return h("div", { class: "action" }, [h("div", { class: "action-buttons" }, [btn, cmd]), note]);
+    return h("div", { class: "action" }, [h("div", { class: "action-buttons" }, opts.noCmd ? [btn] : [btn, cmd]), note]);
   }
 
   // ------------------------------------------------------------ share links
@@ -369,14 +369,16 @@
     var row = h("div", { class: "share-row" }, [
       h("button", { class: "btn small ghost", type: "button", text: "Copy link", onclick: function () { copy(web, "Link copied."); } })
     ]);
-    if (navigator.share) {
-      row.appendChild(h("button", { class: "btn small ghost", type: "button", text: "Share…", onclick: function () {
-        navigator.share({ title: post.title, text: text, url: tg || web }).catch(function () {});
-      } }));
-    }
     row.appendChild(h("a", { class: "btn small ghost", target: "_blank", rel: "noopener noreferrer",
       href: "https://t.me/share/url?url=" + encodeURIComponent(tg || web) + "&text=" + encodeURIComponent(text), text: "Send on Telegram" }));
-    return h("div", { class: "share" }, [h("p", { class: "hint", text: "Share this need so people can vouch or give." }), row]);
+    return h("div", { class: "share" }, [row]);
+  }
+
+  // A green check mark for money that has been released.
+  function checkIcon() {
+    var el = h("span", { class: "ok-check", "aria-hidden": "true" });
+    el.innerHTML = '<svg viewBox="0 0 20 20" width="18" height="18" focusable="false"><circle cx="10" cy="10" r="10" fill="currentColor"/><path d="M5.6 10.4l3 3 5.8-6.4" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+    return el;
   }
 
   // ----------------------------------------------------------------- ladder
@@ -409,7 +411,7 @@
       var kids = [
         h("div", { class: "rung-amount", text: gnot(d.amount) }),
         h("div", { class: "rung-meta", text: "From " + short(d.donor) + ". Released at " + plural(d.threshold, "vouch", "vouches") + "." }),
-        h("div", { class: "rung-state", text: line })
+        h("div", { class: "rung-state" }, st === "released" ? [checkIcon(), line] : [line])
       ];
       if (opts.canReclaim && opts.canReclaim(d) && st === "expired") {
         kids.push(actionButtons("Reclaim " + gnot(d.amount), "Reclaim", [opts.postId, d.id], 0, opts.onDone));
@@ -578,24 +580,28 @@
     }
   }
 
-  // A short note on the post when it has already been funded once or twice.
+  // A receipt-style strip for deposits that were released. Two pips show how many of the 2 slots are used.
   function priorNote(p, released, live, now) {
     if (!released.length) return null;
-    var line;
-    if (released.length >= 2) {
-      line = "Both deposits were released: " + gnot(released[0].amount) + " at " + plural(released[0].threshold, "vouch", "vouches") +
-        " and " + gnot(released[1].amount) + " at " + plural(released[1].threshold, "vouch", "vouches") + ".";
-    } else {
-      var d = released[0];
-      line = gnot(d.amount) + " from " + short(d.donor) + " was released to the author when this post reached " + plural(d.threshold, "vouch", "vouches") + ".";
-    }
-    var next = p.closed ? "This post has received both of its deposits and is closed."
-      : live.length ? "A second deposit is now waiting for vouches."
+    var rows = released.map(function (d) {
+      return h("li", { class: "funded-row" }, [
+        checkIcon(),
+        h("div", {}, [
+          h("div", { class: "funded-amount", text: gnot(d.amount) + " released" }),
+          h("div", { class: "funded-meta", text: "From " + short(d.donor) + ", at " + plural(d.threshold, "vouch", "vouches") })
+        ])
+      ]);
+    });
+    var pips = h("span", { class: "pips", role: "img", "aria-label": released.length + " of 2 deposits released" }, [
+      h("i", { class: "pip on" }), h("i", { class: "pip" + (released.length >= 2 ? " on" : "") })
+    ]);
+    var next = p.closed ? "Both deposits are in. This post is closed."
+      : live.length ? "A second deposit is waiting for vouches."
       : "One more deposit can still be made.";
-    return h("div", { class: "note", role: "note" }, [
-      h("strong", { text: released.length >= 2 ? "Funded twice" : "Funded once already" }),
-      h("p", { text: line }),
-      h("p", { class: "note-next", text: next })
+    return h("div", { class: "funded", role: "note" }, [
+      h("div", { class: "funded-head" }, [h("strong", { text: released.length >= 2 ? "Fully funded" : "Funded once already" }), pips]),
+      h("ul", { class: "funded-list" }, rows),
+      h("p", { class: "funded-next", text: next })
     ]);
   }
 
@@ -646,6 +652,59 @@
     col.appendChild(h("p", { class: "hint", text: "The chain cannot check proof. Open it, judge it, and only then vouch or give." }));
     col.appendChild(sharePanel(p));
 
+    // One button each for vouching, depositing and closing. Deposit opens a small form.
+    var acts = h("div", { class: "post-actions" });
+    side.appendChild(acts);
+
+    var reason = "";
+    if (p.closed) reason = "This post is closed.";
+    else if (!me) reason = "Sign in to vouch.";
+    else if (isAuthor) reason = "You cannot vouch for your own post.";
+    else if (!eligible) reason = "This account is not verified as a voucher yet.";
+    else if (already) reason = "You have already vouched for this post.";
+    acts.appendChild(actionButtons("Vouch", "Vouch", [p.id], 0, route, { disabledReason: reason, noCmd: true, cls: "wide", done: "Vouch sent. It can take a few seconds to show up." }));
+    if (me && !eligible && !isAuthor && !p.closed) acts.appendChild(h("p", { class: "hint" }, [h("a", { href: "#/verify", text: "See how to become a voucher" })]));
+
+    var giveReason = p.closed ? "This post is closed."
+      : released.length >= 2 ? "This post has received its 2 deposits."
+      : isAuthor ? "You cannot fund your own post."
+      : live.length > 0 ? "A deposit is already waiting on this post. Once it is released or expires, the next donor can fund it."
+      : !me ? "Sign in to deposit." : "";
+    var amt = h("input", { id: "amt", type: "number", min: "1", step: "0.1", value: "1", inputmode: "decimal" });
+    var thr = h("input", { id: "thr", type: "number", min: String(p.vouches + 1), max: "100", step: "1", value: String(Math.max(p.vouches + 1, 3)), inputmode: "numeric" });
+    var dlg = h("dialog", { class: "sheet", "aria-labelledby": "give-h" });
+    dlg.appendChild(h("h2", { id: "give-h", text: "Make a deposit" }));
+    dlg.appendChild(h("p", { text: "Your money is locked here. It goes to the author when the post reaches your vouch count within 7 days. If it does not, you can take it back." }));
+    dlg.appendChild(h("div", { class: "split" }, [
+      h("div", { class: "field" }, [h("label", { for: "amt", text: "Amount in GNOT" }), amt, h("p", { class: "hint", text: "At least 1 GNOT. You earn 1 point per whole GNOT once it is released." })]),
+      h("div", { class: "field" }, [h("label", { for: "thr", text: "Release at this many vouches" }), thr,
+        h("p", { class: "hint", text: "Must be above the current " + plural(p.vouches, "vouch", "vouches") + "." })])
+    ]));
+    dlg.appendChild(actionButtons("Lock funds", "Deposit", function () {
+      var a = Number(amt.value), t = parseInt(thr.value, 10);
+      var ug = Math.round(a * UG);
+      if (!isFinite(a) || ug < UG) return { error: "Enter at least 1 GNOT." };
+      if (!(t > p.vouches)) return { error: "Pick a vouch count above " + p.vouches + "." };
+      if (t > 100) return { error: "The highest vouch count allowed is 100." };
+      return { func: "Deposit", args: [p.id, t], send: ug };
+    }, 0, function () { if (dlg.close) dlg.close(); route(); }, { done: "Deposit sent. It can take a few seconds to show up." }));
+    dlg.appendChild(h("button", { class: "btn small ghost", type: "button", text: "Cancel", onclick: function () { dlg.close(); } }));
+    dlg.addEventListener("click", function (e) { if (e.target === dlg) dlg.close(); });
+    page.appendChild(dlg);
+
+    var depBtn = h("button", { class: "btn ochre wide", type: "button", text: "Deposit", onclick: function () {
+      if (dlg.showModal) dlg.showModal(); else dlg.setAttribute("open", "");
+    } });
+    if (giveReason) depBtn.disabled = true;
+    acts.appendChild(h("div", { class: "action" }, [h("div", { class: "action-buttons" }, [depBtn]), giveReason ? h("p", { class: "form-note", text: giveReason }) : null]));
+
+    if (isAuthor && !p.closed) {
+      acts.appendChild(actionButtons("Close post", "ClosePost", [p.id], 0, route, {
+        disabledReason: active.length ? "You can close once every deposit has been released or taken back." : "",
+        noCmd: true, cls: "wide ghost", done: "Post closed."
+      }));
+    }
+
     // Deposits
     var depPanel = h("section", { class: "panel", "aria-labelledby": "dep-h" }, [h("h2", { id: "dep-h", text: "Deposits" })]);
     if (!p.deposits.length) {
@@ -659,54 +718,6 @@
       }));
     }
     side.appendChild(depPanel);
-
-    // Vouch
-    var vouchPanel = h("section", { class: "panel", "aria-labelledby": "vouch-h" }, [h("h2", { id: "vouch-h", text: "Vouch for this need" })]);
-    var reason = "";
-    if (p.closed) reason = "This post is closed.";
-    else if (!me) reason = "Sign in to vouch.";
-    else if (isAuthor) reason = "You cannot vouch for your own post.";
-    else if (!eligible) reason = "This account is not verified as a voucher yet.";
-    else if (already) reason = "You have already vouched for this post.";
-    vouchPanel.appendChild(h("p", { text: "A vouch says you looked at the proof and believe this need is real. Vouches cannot be taken back." }));
-    if (me && !eligible && !isAuthor) vouchPanel.appendChild(h("p", {}, [h("a", { href: "#/verify", text: "See how to become a voucher" })]));
-    vouchPanel.appendChild(actionButtons("Vouch", "Vouch", [p.id], 0, route, { disabledReason: reason }));
-    side.appendChild(vouchPanel);
-
-    // Give
-    var givePanel = h("section", { class: "panel", "aria-labelledby": "give-h" }, [h("h2", { id: "give-h", text: "Put money on this need" })]);
-    var giveReason = p.closed ? "This post is closed."
-      : released.length >= 2 ? "This post has received its 2 deposits."
-      : isAuthor ? "You cannot fund your own post."
-      : live.length > 0 ? "A deposit is already waiting on this post. Once it is released or expires, the next donor can fund it."
-      : !me ? "Sign in to give." : "";
-    givePanel.appendChild(h("p", { text: "Your money is locked here. It goes to the author when the post reaches your vouch count within 7 days. If it does not, you can take it back. A post takes one deposit at a time and two in total." }));
-    var amt = h("input", { id: "amt", type: "number", min: "1", step: "0.1", value: "1", inputmode: "decimal" });
-    var thr = h("input", { id: "thr", type: "number", min: String(p.vouches + 1), max: "100", step: "1", value: String(Math.max(p.vouches + 1, 3)), inputmode: "numeric" });
-    givePanel.appendChild(h("div", { class: "split" }, [
-      h("div", { class: "field" }, [h("label", { for: "amt", text: "Amount in GNOT" }), amt, h("p", { class: "hint", text: "At least 1 GNOT. You earn 1 point per whole GNOT once it is released." })]),
-      h("div", { class: "field" }, [h("label", { for: "thr", text: "Release at this many vouches" }), thr,
-        h("p", { class: "hint", text: "Must be above the current " + plural(p.vouches, "vouch", "vouches") + "." })])
-    ]));
-    givePanel.appendChild(actionButtons("Lock funds", "Deposit", function () {
-      var a = Number(amt.value), t = parseInt(thr.value, 10);
-      var ug = Math.round(a * UG);
-      if (!isFinite(a) || ug < UG) return { error: "Enter at least 1 GNOT." };
-      if (!(t > p.vouches)) return { error: "Pick a vouch count above " + p.vouches + "." };
-      if (t > 100) return { error: "The highest vouch count allowed is 100." };
-      return { func: "Deposit", args: [p.id, t], send: ug };
-    }, 0, route, { disabledReason: giveReason }));
-    side.appendChild(givePanel);
-
-    // Close
-    if (isAuthor && !p.closed) {
-      var closePanel = h("section", { class: "panel", "aria-labelledby": "close-h" }, [
-        h("h2", { id: "close-h", text: "Close your post" }),
-        h("p", { text: active.length ? "You can close once every deposit has been released or taken back." : "Closing lets you post a new need. This cannot be undone." })
-      ]);
-      closePanel.appendChild(actionButtons("Close post", "ClosePost", [p.id], 0, route, { disabledReason: active.length ? "Deposits are still waiting." : "" }));
-      side.appendChild(closePanel);
-    }
   }
 
   function viewNew() {

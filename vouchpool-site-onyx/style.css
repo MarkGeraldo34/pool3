@@ -12,6 +12,9 @@
   --line: #d3d8ec;
   --muted: #55608a;
   --danger: #a3261f;
+  --ok: #167a45;
+  --ok-soft: #e4f4ea;
+  --ok-line: #a9d9bc;
   --primary: var(--indigo);
   --on-primary: #ffffff;
   --primary-hover: var(--ink);
@@ -31,6 +34,9 @@
     --line: #2c3777;
     --muted: #a3acd8;
     --danger: #ff8d85;
+    --ok: #6fdc9f;
+    --ok-soft: rgba(111, 220, 159, 0.10);
+    --ok-line: rgba(111, 220, 159, 0.35);
     --primary: var(--ochre);
     --on-primary: var(--ochre-ink);
     --primary-hover: #f2bd45;
@@ -298,11 +304,35 @@ footer { max-width: 1080px; margin: 0 auto; padding: 28px 16px 40px; color: var(
 .share-row { display: flex; flex-wrap: wrap; gap: 10px; }
 .share-row .btn { text-align: center; }
 
-/* ---- Note about earlier deposits ---- */
-.note { background: var(--surface); border: 1px solid var(--line); border-left: 5px solid var(--ochre); border-radius: 12px; padding: 12px 16px; margin: 0 0 22px; max-width: 62ch; }
-.note strong { display: block; font: 800 1rem/1.3 var(--display); margin-bottom: 4px; }
-.note p { margin: 0; font-size: 0.97rem; }
-.note .note-next { color: var(--muted); margin-top: 4px; }
+/* ---- Funded receipt ---- */
+.ok-check { display: inline-flex; color: var(--ok); flex: none; }
+.funded { background: var(--ok-soft); border: 1.5px solid var(--ok-line); border-radius: 14px; padding: 14px 16px 0; margin: 0 0 22px; max-width: 62ch; }
+.funded-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.funded-head strong { font: 800 1.05rem/1.2 var(--display); color: var(--ok); }
+.pips { display: inline-flex; gap: 6px; }
+.pip { width: 12px; height: 12px; border-radius: 50%; border: 2px solid var(--ok); display: block; }
+.pip.on { background: var(--ok); }
+.funded-list { list-style: none; margin: 12px 0 0; padding: 0; display: grid; gap: 10px; }
+.funded-row { display: flex; align-items: flex-start; gap: 10px; }
+.funded-row .ok-check { margin-top: 2px; }
+.funded-amount { font-weight: 700; color: var(--ok); }
+.funded-meta { color: var(--muted); font-size: 0.92rem; }
+.funded-next { margin: 14px -16px 0; padding: 10px 16px; border-top: 2px dashed var(--ok-line); font-size: 0.95rem; color: var(--ink); }
+.rung-state .ok-check { margin-right: 6px; vertical-align: -3px; }
+.rung[data-state="released"] .rung-state, .rung[data-state="released"] .rung-amount { color: var(--ok); font-weight: 700; }
+.rung[data-state="released"] .rung-num { background: var(--ok); border-color: var(--ok); color: #fff; }
+.ladder > li.rung[data-state="released"]::before { background: var(--ok); }
+
+/* ---- Post actions: plain buttons ---- */
+.post-actions { display: grid; gap: 12px; margin: 0 0 22px; }
+.post-actions .action { margin: 0; }
+.post-actions .action-buttons .btn.wide { flex: 1 1 100%; width: 100%; padding: 14px 18px; font-size: 1.05rem; }
+.post-actions .hint { margin: -4px 0 0; }
+dialog.sheet { border: 1px solid var(--line); border-radius: 18px; padding: 22px; width: min(92vw, 460px); background: var(--surface); color: var(--ink); box-shadow: var(--shadow); }
+dialog.sheet::backdrop { background: rgba(14, 19, 48, 0.55); }
+dialog.sheet h2 { margin-bottom: 10px; }
+dialog.sheet .split { grid-template-columns: 1fr; }
+dialog.sheet > .btn.ghost { margin-top: 10px; }
 .demo-status { margin: 16px 0 0; font-weight: 600; }
 .demo .demo-status + .btn { margin-top: 12px; }
 
