@@ -21,6 +21,12 @@ window.VOUCHPOOL_CONFIG = {
   // Verifier function (checks the Telegram identity and marks the address on chain).
   verifyPath: "/api/verify",
 
+  // Set to true once the realm at the path above is v3 or newer: it adds
+  // reports (2 reports freeze a post), a proof fingerprint (SHA-256) that is
+  // locked after the first vouch or deposit, and one-deposit-at-a-time rules.
+  // Leave it false for the older vouchpool2 realm, which has none of these.
+  realmV3: false,
+
   // Transaction fee settings sent to the wallet. If the wallet says the fee is
   // too low, raise gasFee. Units are ugnot.
   gasFee: 1000000,

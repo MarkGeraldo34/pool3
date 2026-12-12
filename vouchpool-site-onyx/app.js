@@ -374,6 +374,20 @@
     return h("div", { class: "share" }, [row]);
   }
 
+  var V3 = !!C.realmV3;
+
+  // SHA-256 of a file, as 64 lowercase hex characters. It is computed in the browser,
+  // so the document itself is never uploaded anywhere.
+  async function sha256File(file) {
+    if (!(window.crypto && crypto.subtle)) throw new Error("This browser cannot fingerprint files. Use a current browser over https.");
+    var buf = await file.arrayBuffer();
+    var digest = await crypto.subtle.digest("SHA-256", buf);
+    return Array.prototype.map.call(new Uint8Array(digest), function (b) { return ("0" + b.toString(16)).slice(-2); }).join("");
+  }
+  var MAX_PROOF_FILE = 25 * 1024 * 1024;
+
+  function openSheet(dlg) { if (dlg.showModal) dlg.showModal(); else dlg.setAttribute("open", ""); }
+
   // A green check mark for money that has been released.
   function checkIcon() {
     var el = h("span", { class: "ok-check", "aria-hidden": "true" });
@@ -406,6 +420,7 @@
       if (st === "released") line = "Released to the author.";
       else if (st === "reclaimed") line = "Returned to the donor.";
       else if (st === "expired") line = "Not released in time. The donor can take it back.";
+      else if (opts.frozen && st === "active") line = "This post is frozen. The donor can take it back now.";
       else line = "Waiting for " + plural(d.threshold - vouches, "more vouch", "more vouches") + "." + (opts.noExpiry ? "" : " " + left(d.expires, now) + ".");
 
       var kids = [
@@ -413,7 +428,7 @@
         h("div", { class: "rung-meta", text: "From " + short(d.donor) + ". Released at " + plural(d.threshold, "vouch", "vouches") + "." }),
         h("div", { class: "rung-state" }, st === "released" ? [checkIcon(), line] : [line])
       ];
-      if (opts.canReclaim && opts.canReclaim(d) && st === "expired") {
+      if (opts.canReclaim && opts.canReclaim(d) && (st === "expired" || (opts.frozen && st === "active"))) {
         kids.push(actionButtons("Reclaim " + gnot(d.amount), "Reclaim", [opts.postId, d.id], 0, opts.onDone));
       }
       ol.appendChild(h("li", { class: "rung", "data-state": st, "data-id": d.id }, [
@@ -551,6 +566,7 @@
                 h("span", { class: "chip", text: "#" + p.id }),
                 short(p.author) + ", " + ago(p.created, data.now),
                 p.closed ? h("span", { class: "chip", text: "Closed" })
+                  : p.frozen ? h("span", { class: "chip warn", text: "Frozen" })
                   : p.live > 0 ? h("span", { class: "chip open", text: "Deposit waiting" })
                   : h("span", { class: "chip open", text: "Open for a deposit" }),
                 p.released > 0 ? h("span", { class: "chip", text: p.released + " of 2 funded" }) : null
@@ -652,6 +668,89 @@
     }
   }
 
+  // The proof fingerprint: the SHA-256 the author committed to when posting.
+  // A voucher can drop the document they were shown here to compare it.
+  function proofSeal(p, isAuthor) {
+    var out = h("div", { class: "seal" });
+    out.appendChild(h("div", { class: "seal-head" }, [
+      h("strong", { text: "Proof fingerprint" }),
+      h("span", { class: "chip" + (p.locked ? " ok" : ""), text: p.locked ? "Locked" : "Link still editable" })
+    ]));
+    out.appendChild(h("code", { class: "seal-hash", text: p.proofHash }));
+    out.appendChild(h("p", { class: "hint", text: p.locked
+      ? "The author committed to this fingerprint when posting. The proof link can no longer be changed, because the post has a vouch or a deposit."
+      : "The author committed to this fingerprint when posting. The link can be edited until the first vouch or deposit. The fingerprint never changes." }));
+    var result = h("p", { class: "seal-result", "aria-live": "polite" });
+    var pick = h("input", { id: "seal-file", type: "file" });
+    pick.addEventListener("change", async function () {
+      var f = pick.files && pick.files[0];
+      result.className = "seal-result";
+      result.textContent = "";
+      if (!f) return;
+      if (f.size > MAX_PROOF_FILE) { result.className = "seal-result bad"; result.textContent = "That file is over 25 MB."; return; }
+      result.textContent = "Checking…";
+      try {
+        var got = await sha256File(f);
+        if (got === p.proofHash) {
+          result.className = "seal-result ok";
+          result.textContent = "";
+          result.appendChild(checkIcon());
+          result.appendChild(document.createTextNode(" This file matches the author's fingerprint."));
+        } else {
+          result.className = "seal-result bad";
+          result.textContent = "This file does not match the fingerprint. It is not the document the author committed to.";
+        }
+      } catch (e) { result.className = "seal-result bad"; result.textContent = (e && e.message) || "Could not read that file."; }
+    });
+    out.appendChild(h("div", { class: "seal-check" }, [
+      h("label", { for: "seal-file", text: "Check a document you were shown" }), pick, result
+    ]));
+    if (isAuthor && !p.locked && !p.closed) out.appendChild(editProofButton(p));
+    return out;
+  }
+
+  function editProofButton(p) {
+    var link = h("input", { id: "proof-link", type: "text", maxlength: "500", autocomplete: "off", value: p.proof });
+    var dlg = h("dialog", { class: "sheet", "aria-labelledby": "ep-h" }, [
+      h("h2", { id: "ep-h", text: "Edit proof link" }),
+      h("p", { text: "You can change the link until the first vouch or deposit. After that it is locked. The fingerprint stays the same." }),
+      h("div", { class: "field" }, [h("label", { for: "proof-link", text: "Proof link" }), link]),
+      actionButtons("Save link", "UpdateProof", function () {
+        var v = link.value.trim();
+        if (!v) return { error: "Add a proof link." };
+        return { func: "UpdateProof", args: [p.id, v], send: 0 };
+      }, 0, function () { if (dlg.close) dlg.close(); route(); }, { noCmd: true, done: "Proof link updated." }),
+      h("button", { class: "btn small ghost", type: "button", text: "Cancel", onclick: function () { dlg.close(); } })
+    ]);
+    dlg.addEventListener("click", function (e) { if (e.target === dlg) dlg.close(); });
+    return h("div", { class: "seal-edit" }, [
+      h("button", { class: "btn small ghost", type: "button", text: "Edit proof link", onclick: function () { openSheet(dlg); } }), dlg
+    ]);
+  }
+
+  // Report button. Two reports freeze the post.
+  function reportBar(p, why) {
+    var dlg = h("dialog", { class: "sheet", "aria-labelledby": "rp-h" }, [
+      h("h2", { id: "rp-h", text: "Report this post" }),
+      h("p", { text: "Report it if the proof looks false, does not match the post, or the story seems made up." }),
+      h("p", { text: plural(p.flagsNeeded || 2, "report", "reports") + " freeze a post. Nothing on it is released, and donors can take their deposits back." }),
+      h("p", { class: "hint", text: "You can report a post once, and a report cannot be taken back." }),
+      actionButtons("Report post", "Flag", [p.id], 0, function () { if (dlg.close) dlg.close(); route(); }, { noCmd: true, cls: "danger", done: "Report sent. It can take a few seconds to show up." }),
+      h("button", { class: "btn small ghost", type: "button", text: "Cancel", onclick: function () { dlg.close(); } })
+    ]);
+    dlg.addEventListener("click", function (e) { if (e.target === dlg) dlg.close(); });
+    var btn = h("button", { class: "btn small ghost report-btn", type: "button", onclick: function () { openSheet(dlg); } }, [
+      h("span", { class: "flag-ico", "aria-hidden": "true" }), "Report"
+    ]);
+    if (why) btn.disabled = true;
+    var kids = [btn];
+    var status = p.flags > 0 ? plural(p.flags, "report", "reports") + " of " + (p.flagsNeeded || 2) + " needed to freeze this post." : "";
+    if (status) kids.push(h("span", { class: "report-count", text: status }));
+    var wrap = h("div", { class: "report-row" }, kids);
+    var box = h("div", {}, [wrap, why ? h("p", { class: "hint report-why", text: why }) : null, dlg]);
+    return box;
+  }
+
   async function viewPost(id, token) {
     app.textContent = "";
     var page = h("div", { class: "page wide" }, [h("p", { class: "muted", text: "Reading the chain…" })]);
@@ -686,6 +785,12 @@
     var prior = priorNote(p, released, live, now);
     col.appendChild(h("h1", { class: "post-title", text: p.title }));
     col.appendChild(h("p", { class: "byline", text: "Posted by " + short(p.author) + ", " + ago(p.created, now) + (p.closed ? ". Closed." : "") }));
+    if (p.frozen) {
+      col.appendChild(h("div", { class: "frozen", role: "alert" }, [
+        h("strong", { text: "Frozen after " + plural(p.flags, "report", "reports") }),
+        h("p", { text: "Nothing on this post will be released. Donors can take their deposits back now." })
+      ]));
+    }
     if (prior) col.appendChild(prior);
     col.appendChild(h("p", { class: "post-body", text: p.body }));
 
@@ -697,10 +802,20 @@
     }
     col.appendChild(proof);
     col.appendChild(h("p", { class: "hint", text: "The chain cannot check proof. Open it, judge it, and only then vouch or give." }));
+    if (V3 && p.proofHash) col.appendChild(proofSeal(p, isAuthor));
     var history = h("div", { class: "history", "aria-live": "polite" }, [h("p", { class: "muted", text: "Checking this author's history…" })]);
     col.appendChild(history);
     loadAuthorHistory(p, history);
     col.appendChild(sharePanel(p));
+    if (V3 && p.flags !== undefined && !p.closed && !p.frozen) {
+      var isDonorHere = p.deposits.some(function (d) { return d.donor === me && d.status !== "reclaimed"; });
+      var reportWhy = !me ? "Sign in to report."
+        : isAuthor ? "You cannot report your own post."
+        : (p.flaggers || []).indexOf(me) !== -1 ? "You have already reported this post."
+        : (!eligible && !isDonorHere) ? "Only donors on this post and verified vouchers can report it."
+        : "";
+      col.appendChild(reportBar(p, reportWhy));
+    }
 
     // One button each for vouching, depositing and closing. Deposit opens a small form.
     var acts = h("div", { class: "post-actions" });
@@ -708,6 +823,7 @@
 
     var reason = "";
     if (p.closed) reason = "This post is closed.";
+    else if (p.frozen) reason = "This post is frozen after reports.";
     else if (!me) reason = "Sign in to vouch.";
     else if (isAuthor) reason = "You cannot vouch for your own post.";
     else if (!eligible) reason = "This account is not verified as a voucher yet.";
@@ -737,6 +853,7 @@
     if (me && !eligible && !isAuthor && !p.closed) acts.appendChild(h("p", { class: "hint" }, [h("a", { href: "#/verify", text: "See how to become a voucher" })]));
 
     var giveReason = p.closed ? "This post is closed."
+      : p.frozen ? "This post is frozen after reports."
       : released.length >= 2 ? "This post has received its 2 deposits."
       : isAuthor ? "You cannot fund your own post."
       : live.length > 0 ? "A deposit is already waiting on this post. Once it is released or expires, the next donor can fund it."
@@ -785,6 +902,7 @@
     } else {
       depPanel.appendChild(ladder(p.deposits, p.vouches, now, {
         postId: p.id,
+        frozen: !!p.frozen,
         canReclaim: function (d) { return me && me === d.donor; },
         onDone: route
       }));
@@ -798,18 +916,35 @@
     var body = h("textarea", { id: "b", maxlength: "2000" });
     var proof = h("input", { id: "p", type: "text", maxlength: "500", autocomplete: "off", placeholder: "https://…" });
     var reason = !state.address ? "Sign in to post." : "";
+    var docHash = "";
+    var docNote = h("p", { class: "hint", "aria-live": "polite", text: "Attach the bill, letter or photo. It stays on your device: only its fingerprint (SHA-256) is saved on the chain, so nobody can swap the document later." });
+    var docFile = h("input", { id: "pd", type: "file" });
+    docFile.addEventListener("change", async function () {
+      docHash = "";
+      var f = docFile.files && docFile.files[0];
+      if (!f) return;
+      if (f.size > MAX_PROOF_FILE) { docNote.className = "hint bad"; docNote.textContent = "That file is over 25 MB."; return; }
+      docNote.className = "hint"; docNote.textContent = "Working out the fingerprint…";
+      try { docHash = await sha256File(f); docNote.textContent = "Fingerprint ready: " + docHash.slice(0, 12) + "…" + docHash.slice(-6) + ". Keep this file: vouchers may ask to see it."; }
+      catch (e) { docNote.className = "hint bad"; docNote.textContent = (e && e.message) || "Could not read that file."; }
+    });
     app.appendChild(h("div", { class: "page" }, [
       h("h1", { text: "Post a need" }),
       h("p", { class: "lead", text: "Say what you need, why, and show proof. Donors and vouchers will read this before they act." }),
       h("div", { class: "field" }, [h("label", { for: "t", text: "Headline" }), title, h("p", { class: "hint", text: "Up to 120 characters. Say what you need in plain words." })]),
       h("div", { class: "field" }, [h("label", { for: "b", text: "What happened and what you need" }), body, h("p", { class: "hint", text: "Up to 2000 characters. Include the amount you are hoping for." })]),
-      h("div", { class: "field" }, [h("label", { for: "p", text: "Proof" }), proof, h("p", { class: "hint", text: "A link to a bill, letter, report or photo, or a hash of a document. Up to 500 characters. Everyone can see it." })]),
+      h("div", { class: "field" }, [h("label", { for: "p", text: V3 ? "Proof link" : "Proof" }), proof, h("p", { class: "hint", text: V3 ? "Where people can see the document, such as a shared photo or PDF. You can fix it until your first vouch or deposit, then it is locked. Up to 500 characters." : "A link to a bill, letter, report or photo, or a hash of a document. Up to 500 characters. Everyone can see it." })]),
+      V3 ? h("div", { class: "field" }, [h("label", { for: "pd", text: "Proof document" }), docFile, docNote]) : null,
       h("p", { class: "hint", text: "You can have one open post at a time." }),
       actionButtons("Publish need", "CreatePost", function () {
         var t = title.value.trim(), b = body.value.trim(), pr = proof.value.trim();
         if (!t) return { error: "Add a headline." };
         if (!b) return { error: "Describe what you need." };
         if (!pr) return { error: "Add proof. Posts without it are not accepted." };
+        if (V3) {
+          if (!docHash) return { error: "Attach the proof document. Its fingerprint is saved so it cannot be swapped later." };
+          return { func: "CreatePost", args: [t, b, pr, docHash], send: 0 };
+        }
         return { func: "CreatePost", args: [t, b, pr], send: 0 };
       }, 0, function () { location.hash = "#/"; }, { disabledReason: reason })
     ]));
