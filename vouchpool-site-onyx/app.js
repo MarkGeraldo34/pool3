@@ -433,23 +433,21 @@
   }
 
   function heroDemo() {
-    var steps = [
-      { id: 0, donor: "g1ama…demo1", amount: 3 * UG, threshold: 3 },
-      { id: 1, donor: "g1tun…demo2", amount: 1 * UG, threshold: 5 },
-      { id: 2, donor: "g1ife…demo3", amount: 5 * UG, threshold: 8 }
-    ];
+    // One deposit at a time. When the first is released, a second can follow. After two, the post closes.
+    var first = { id: 0, donor: "g1ama…demo1", amount: 3 * UG, threshold: 3 };
+    var second = { id: 1, donor: "g1tun…demo2", amount: 1 * UG, threshold: 5 };
     var count = 2;
     var box = h("div", { class: "demo" });
     var prev = {};
 
     function draw() {
-      var deps = steps.map(function (s) {
+      var deps = [first].concat(count >= first.threshold ? [second] : []).map(function (s) {
         return { id: s.id, donor: s.donor, amount: s.amount, threshold: s.threshold,
           status: s.threshold <= count ? "released" : "active", expires: 4102444800 };
       });
       box.textContent = "";
       box.appendChild(h("h2", { text: "How a post fills up" }));
-      box.appendChild(h("p", { class: "demo-note", text: "Example only. Each donor picks how many vouches must happen before their money moves." }));
+      box.appendChild(h("p", { class: "demo-note", text: "Example only. One donor at a time picks how many vouches must happen before their money moves." }));
       var l = ladder(deps, count, 0, { noExpiry: true });
       Array.prototype.forEach.call(l.querySelectorAll(".rung"), function (li) {
         var id = li.getAttribute("data-id");
@@ -458,14 +456,16 @@
         prev[id] = now;
       });
       box.appendChild(l);
-      var done = count >= 8;
+      var done = count >= second.threshold;
+      var line = done ? "Both deposits released. The post closes." : count >= first.threshold ? "First deposit released. One more can follow." : "One deposit is waiting.";
+      box.appendChild(h("p", { class: "demo-status", text: line }));
       box.appendChild(h("button", {
         class: "btn small", type: "button", text: done ? "Start the example again" : "Add a vouch",
         onclick: function () { count = done ? 2 : count + 1; if (done) prev = {}; draw(); }
       }));
     }
+    prev[first.id] = first.threshold <= count ? "released" : "active";
     draw();
-    steps.forEach(function (s) { prev[s.id] = s.threshold <= count ? "released" : "active"; });
     return box;
   }
 
@@ -487,8 +487,8 @@
       h("div", { class: "wrap" }, [
         h("ol", { class: "steps" }, [
           h("li", {}, [h("span", { class: "n", text: "1" }), h("b", { text: "Post a need with proof" }), h("span", { text: "A bill, a letter, a report. Everyone can read it." })]),
-          h("li", {}, [h("span", { class: "n", text: "2" }), h("b", { text: "Donors lock money" }), h("span", { text: "Each donor picks how many vouches must happen before their money moves." })]),
-          h("li", {}, [h("span", { class: "n", text: "3" }), h("b", { text: "Vouchers confirm" }), h("span", { text: "Verified members vouch. At each donor's number, that money is released." })])
+          h("li", {}, [h("span", { class: "n", text: "2" }), h("b", { text: "A donor locks money" }), h("span", { text: "One donor at a time picks how many vouches must happen before their money moves." })]),
+          h("li", {}, [h("span", { class: "n", text: "3" }), h("b", { text: "Vouchers confirm" }), h("span", { text: "Verified members vouch. At the donor's number the money is released and the next donor can step in. After two deposits the post closes." })])
         ]),
         h("section", { class: "section", "aria-labelledby": "open-h" }, [
           h("div", { class: "feed-head" }, [h("h2", { id: "open-h", text: "Open needs" }), h("p", { id: "feed-stats", class: "muted" })]),
@@ -525,7 +525,7 @@
       var chipRow = h("div", { class: "chips", role: "group", "aria-label": "Filter needs" });
       function matches(p) {
         if (filter === "vouch" && !(!p.closed && p.live > 0)) return false;
-        if (filter === "fund" && p.closed) return false;
+        if (filter === "fund" && !(p.canFund !== false && !p.closed)) return false;
         if (filter === "closed" && !p.closed) return false;
         if (!query) return true;
         var q = query.toLowerCase();
@@ -548,7 +548,10 @@
               h("span", { class: "need-meta" }, [
                 h("span", { class: "chip", text: "#" + p.id }),
                 short(p.author) + ", " + ago(p.created, data.now),
-                p.closed ? h("span", { class: "chip", text: "Closed" }) : h("span", { class: "chip open", text: plural(p.live, "deposit", "deposits") + " waiting" })
+                p.closed ? h("span", { class: "chip", text: "Closed" })
+                  : p.live > 0 ? h("span", { class: "chip open", text: "Deposit waiting" })
+                  : h("span", { class: "chip open", text: "Open for a deposit" }),
+                p.released > 0 ? h("span", { class: "chip", text: p.released + " of 2 funded" }) : null
               ])
             ])
           ]));
@@ -575,6 +578,27 @@
     }
   }
 
+  // A short note on the post when it has already been funded once or twice.
+  function priorNote(p, released, live, now) {
+    if (!released.length) return null;
+    var line;
+    if (released.length >= 2) {
+      line = "Both deposits were released: " + gnot(released[0].amount) + " at " + plural(released[0].threshold, "vouch", "vouches") +
+        " and " + gnot(released[1].amount) + " at " + plural(released[1].threshold, "vouch", "vouches") + ".";
+    } else {
+      var d = released[0];
+      line = gnot(d.amount) + " from " + short(d.donor) + " was released to the author when this post reached " + plural(d.threshold, "vouch", "vouches") + ".";
+    }
+    var next = p.closed ? "This post has received both of its deposits and is closed."
+      : live.length ? "A second deposit is now waiting for vouches."
+      : "One more deposit can still be made.";
+    return h("div", { class: "note", role: "note" }, [
+      h("strong", { text: released.length >= 2 ? "Funded twice" : "Funded once already" }),
+      h("p", { text: line }),
+      h("p", { class: "note-next", text: next })
+    ]);
+  }
+
   async function viewPost(id, token) {
     app.textContent = "";
     var page = h("div", { class: "page wide" }, [h("p", { class: "muted", text: "Reading the chain…" })]);
@@ -598,7 +622,7 @@
     var already = me && p.vouchers.indexOf(me) !== -1;
     var live = p.deposits.filter(function (d) { return d.status === "active" && now <= d.expires; });
     var active = p.deposits.filter(function (d) { return d.status === "active"; });
-    var taken = live.map(function (d) { return d.threshold; }).sort(function (a, b) { return a - b; });
+    var released = p.deposits.filter(function (d) { return d.status === "released"; });
 
     page.textContent = "";
     var col = h("div", { class: "post-main" });
@@ -606,8 +630,10 @@
     page.appendChild(h("a", { class: "back", href: "#/", text: "Back to open needs" }));
     page.appendChild(h("div", { class: "post-grid" }, [col, side]));
     col.appendChild(h("p", { class: "post-id" }, [h("span", { class: "chip", text: "Post #" + p.id })]));
+    var prior = priorNote(p, released, live, now);
     col.appendChild(h("h1", { class: "post-title", text: p.title }));
     col.appendChild(h("p", { class: "byline", text: "Posted by " + short(p.author) + ", " + ago(p.created, now) + (p.closed ? ". Closed." : "") }));
+    if (prior) col.appendChild(prior);
     col.appendChild(h("p", { class: "post-body", text: p.body }));
 
     var proof = h("div", { class: "proof" }, [h("strong", { text: "Proof: " })]);
@@ -621,7 +647,7 @@
     col.appendChild(sharePanel(p));
 
     // Deposits
-    var depPanel = h("section", { class: "panel", "aria-labelledby": "dep-h" }, [h("h2", { id: "dep-h", text: "Deposits waiting on vouches" })]);
+    var depPanel = h("section", { class: "panel", "aria-labelledby": "dep-h" }, [h("h2", { id: "dep-h", text: "Deposits" })]);
     if (!p.deposits.length) {
       depPanel.appendChild(h("p", { class: "muted", text: "No one has put money on this need yet." }));
       depPanel.appendChild(ladder([], p.vouches, now));
@@ -649,14 +675,18 @@
 
     // Give
     var givePanel = h("section", { class: "panel", "aria-labelledby": "give-h" }, [h("h2", { id: "give-h", text: "Put money on this need" })]);
-    var giveReason = p.closed ? "This post is closed." : isAuthor ? "You cannot fund your own post." : !me ? "Sign in to give." : "";
-    givePanel.appendChild(h("p", { text: "Your money is locked here. It goes to the author when the post reaches your vouch count within 7 days. If it does not, you can take it back." }));
+    var giveReason = p.closed ? "This post is closed."
+      : released.length >= 2 ? "This post has received its 2 deposits."
+      : isAuthor ? "You cannot fund your own post."
+      : live.length > 0 ? "A deposit is already waiting on this post. Once it is released or expires, the next donor can fund it."
+      : !me ? "Sign in to give." : "";
+    givePanel.appendChild(h("p", { text: "Your money is locked here. It goes to the author when the post reaches your vouch count within 7 days. If it does not, you can take it back. A post takes one deposit at a time and two in total." }));
     var amt = h("input", { id: "amt", type: "number", min: "1", step: "0.1", value: "1", inputmode: "decimal" });
     var thr = h("input", { id: "thr", type: "number", min: String(p.vouches + 1), max: "100", step: "1", value: String(Math.max(p.vouches + 1, 3)), inputmode: "numeric" });
     givePanel.appendChild(h("div", { class: "split" }, [
       h("div", { class: "field" }, [h("label", { for: "amt", text: "Amount in GNOT" }), amt, h("p", { class: "hint", text: "At least 1 GNOT. You earn 1 point per whole GNOT once it is released." })]),
       h("div", { class: "field" }, [h("label", { for: "thr", text: "Release at this many vouches" }), thr,
-        h("p", { class: "hint", text: "Must be above " + p.vouches + ". " + (taken.length ? "Already used: " + taken.join(", ") + "." : "No thresholds used yet.") })])
+        h("p", { class: "hint", text: "Must be above the current " + plural(p.vouches, "vouch", "vouches") + "." })])
     ]));
     givePanel.appendChild(actionButtons("Lock funds", "Deposit", function () {
       var a = Number(amt.value), t = parseInt(thr.value, 10);
@@ -664,7 +694,6 @@
       if (!isFinite(a) || ug < UG) return { error: "Enter at least 1 GNOT." };
       if (!(t > p.vouches)) return { error: "Pick a vouch count above " + p.vouches + "." };
       if (t > 100) return { error: "The highest vouch count allowed is 100." };
-      if (taken.indexOf(t) !== -1) return { error: "Another donor already uses " + t + " vouches on this post. Pick a different number." };
       return { func: "Deposit", args: [p.id, t], send: ug };
     }, 0, route, { disabledReason: giveReason }));
     side.appendChild(givePanel);
