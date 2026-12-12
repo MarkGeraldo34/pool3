@@ -1,140 +1,129 @@
-# Vouch Pool
+# Blupool
 
-A social escrow realm for Gno.land, built for the Gnome Tavern hackathon.
+Community-backed giving on Gno.land, built for the Gnome Tavern hackathon.
 
-Someone posts a need with proof. Donors lock GNOT on that post and choose how many community vouches must happen before their money is released. When the vouch count reaches a donor's number, the funds go straight to the author and the donor earns points.
+Someone posts a need and shows proof. A donor locks GNOT in the realm's escrow and chooses how many verified community members must vouch before the money moves. When the vouch count reaches that number, the funds go straight to the author. If it never does, the donor takes the money back after 7 days.
+
+Blupool is the website. Vouch Pool is the name of the realm (the smart contract) behind it.
 
 ## Links
 
 | | |
 |---|---|
-| Realm (Onyx testnet, chain ID `onyx-1`) | `gno.land/r/g1ej2qfqhd60r0m89ra6halql9h4jyhxvd7yh2qk/vouchpool` |
 | Website | https://blupool.vercel.app |
+| Realm (Onyx testnet, chain ID `onyx-1`) | `gno.land/r/g1ej2qfqhd60r0m89ra6halql9h4jyhxvd7yh2qk/vouchpool2` |
 | Demo video | _add link_ |
-| Source | _add link_ |
+| Source | https://github.com/MarkGeraldo34/blupool |
 
 ## How it works
 
-1. **Post.** An author calls `CreatePost(title, body, proof)`. Proof is a link or content hash. One open post per author.
-2. **Fund.** A donor calls `Deposit(postID, threshold)` and sends `ugnot` with the transaction. The coins sit in the realm's escrow. Any number of donors can fund one post, up to 20 live deposits.
-3. **Vouch.** An eligible member calls `Vouch(postID)`. Each address can vouch once per post and cannot vouch for its own post.
-4. **Release.** When the vouch count reaches a deposit's threshold, that deposit is paid to the author in the same transaction, and the donor gets one point per whole GNOT.
-5. **Expire.** Each deposit is locked for 7 days. After that it can no longer be released, and the donor calls `Reclaim(postID, depositID)` to take it back.
-6. **Close.** Once every deposit is released or reclaimed, the author can call `ClosePost(postID)` and post a new need.
+1. **Post.** An author publishes a need with a title, a description and proof (a link or a document hash). One open post per author.
+2. **Deposit.** A donor locks GNOT on the post and picks a vouch count, which must be above the post's current count.
+3. **Vouch.** A verified voucher reads the proof and vouches. Each address can vouch once per post, and never for its own post.
+4. **Release.** When the vouch count reaches the donor's number, the deposit is paid to the author in the same transaction. The donor earns one in-app point per whole GNOT.
+5. **Expire.** A deposit that is not released within 7 days can be reclaimed by the donor.
 
-### Rules enforced on-chain
+### Who can vouch
 
-| Rule | Why |
+Vouchers prove they have a Telegram account that is at least 4 years old. They open the Blupool Telegram Mini App, a small server function checks Telegram's signed login data, and a verifier address marks the voucher's wallet address as eligible on chain. Only a keyed hash of the Telegram ID is stored, never the ID itself. One Telegram account can be linked to one wallet address.
+
+### Funding rules
+
+The site shows and enforces these rules: a post takes **one deposit at a time**, and after **two deposits are released** the post closes. An expired or reclaimed deposit does not use up one of the two slots. A funded post shows a green note with a check mark for each released deposit.
+
+Where the rules are enforced today:
+
+| Rule | Deployed realm (v2) | Realm v3 (written, tested locally) |
+|---|---|---|
+| One deposit waiting at a time | Website only | On chain |
+| Post closes after 2 released deposits | Website only | On chain |
+| Distinct vouch thresholds | On chain | Implicit |
+| 7-day expiry, 1 GNOT minimum, one open post per author | On chain | On chain |
+
+The v3 realm passes its tests with `gno test`, and its deploy transaction was accepted by the Onyx testnet. The package did not show up afterwards (see "Known issues" below), so the live realm is still v2. Until v3 is live, someone sending transactions by hand could bypass the website's deposit rules.
+
+## Fake and misleading proof
+
+The chain cannot check whether a proof is true. It sees a link or a hash. So the design does not try to prove truth. It makes careless vouching harder, makes a faker's history visible, and keeps the money locked until real people have looked.
+
+### What is built
+
+| Protection | How it helps |
 |---|---|
-| No two live deposits on a post share a threshold | One vouch releases at most one deposit, so there is no loop over donors in the vouch transaction |
-| Threshold must be above the post's current vouch count, and at most 100 | Stops a deposit from releasing the moment it is made |
-| Minimum deposit of 1 GNOT, exactly one coin type (`ugnot`) | Keeps accounting simple and points meaningful |
-| Authors cannot fund or vouch for their own post | Basic self-dealing guard |
-| Only addresses marked eligible by the verifier can vouch | See the verifier section below |
-| Deposits are locked for 7 days, then reclaimable | Vouchers can trust that the money will not vanish while they decide |
-| State is updated before coins move | Escrow accounting stays correct if a payment fails |
-| Points are awarded only on release, scaled by amount | Farming points with fake posts costs real money |
+| **Money moves only after vouches.** | Nothing is released on a post that nobody has verified. |
+| **Donors choose the bar.** | A donor who wants more certainty sets a higher vouch count. |
+| **Vouchers need an aged Telegram account, one per wallet.** | Raises the cost of creating many fake vouchers. |
+| **Deposits expire after 7 days and can be reclaimed.** | A post that never convinces anyone costs the donor nothing. |
+| **Author history on every post.** | Shows the author's earlier needs, how many closed, and how many deposits were released to them. A first-time author is labelled as such. The page says plainly that a clean history is not proof. |
+| **Proof checklist before vouching.** | A short list of checks sits above the Vouch button. A voucher must tick "I opened the proof and checked it against this post" before the button turns on. |
+| **Proof reminder on deposits.** | The deposit form tells the donor to read the proof first. |
+| **One deposit at a time, two in total.** | Limits how much money a single fake post can collect. |
 
-Points are only a stored balance for now (`PointsOf(address)`). A later utility can read them.
+### Ideas not built yet
 
-### Public functions
+These need realm changes and are listed in order of how much they would help:
 
-| Function | Who can call it |
+1. A challenge window of 24 to 48 hours after the vouch count is reached, during which a flag can pause the release.
+2. Flag or report by donors and vouchers, with early reclaim of deposits when a post is flagged enough times.
+3. A refundable author bond that goes to donors if the post is confirmed fake.
+4. Caps on how much a new author can receive, rising after a clean post.
+5. A rule that links the vouch count to the deposit amount.
+6. Voucher accountability, so vouchers on confirmed fake posts lose eligibility or weight.
+7. Locking the proof by committing to its hash once the first deposit or vouch arrives.
+
+### What this does not solve
+
+- A convincing fake document will pass vouchers who do not look closely.
+- Someone with several old Telegram accounts could still run fake vouches. The one-account-per-wallet rule stops reuse, not many accounts.
+- A fraud only becomes visible after the money has moved, because v2 has no flagging or delay.
+
+Blupool is a testnet project. It should not hold real funds without the protections above.
+
+## How it is built
+
+| Part | What it is |
 |---|---|
-| `CreatePost(title, body, proof)` | Anyone with no open post |
-| `Deposit(postID, threshold)` plus coins | Anyone except the post's author |
-| `Vouch(postID)` | Eligible addresses |
-| `Reclaim(postID, depositID)` | The donor, after the 7 days |
-| `ClosePost(postID)` | The author, when no deposit is waiting |
-| `MarkEligible(address)`, `RevokeEligible(address)`, `SetVerifier(address)` | The verifier |
-| `PointsOf(address)`, `IsEligible(address)`, `Verifier()` | Read-only |
+| Realm | Gno code in `realm/`: posts, deposits, vouches, expiry, points, verifier role |
+| Website | Plain HTML, CSS and JavaScript, no build step, on Vercel. Fonts are hosted in `fonts/` |
+| Accounts | A key is created in the browser and signs transactions there. Adena is optional |
+| Reads | The site calls `/api/rpc`, a Vercel function that forwards read queries to a Gno node and falls back to a second node |
+| Verification | `/api/verify` checks Telegram's signed login data and calls the realm as the verifier |
 
-### Data for websites
+More detail: `vouchpool-site/README-site.md` (site) and `vouchpool-site/SETUP-TELEGRAM.md` (bot and environment variables).
 
-`Render` also answers with JSON, so a frontend can read the realm without parsing text:
+## Status: what was tested
 
-- `api/posts` lists the newest posts, up to 50
-- `api/post/<id>` gives one post with its deposits and vouchers
-- `api/me/<address>` gives eligibility and points for an address
+Tested:
 
-## Who does the checking (Telegram, account at least 4 years old)
+- The realm's unit tests (`gno test .`) pass for v2 and v3.
+- The site was exercised in a headless browser against sample data: creating and restoring an account, posting, the vouch checklist, the deposit form, author history, share links, search and filters, at phone and desktop widths.
+- The Telegram login check has 11 automated tests.
+- A need was posted from the website's built-in account to the Onyx testnet, and the v2 realm is deployed and readable.
 
-A realm cannot look at Telegram. The chain only knows addresses, so something off-chain has to say which addresses may vouch.
+Not yet confirmed end to end:
 
-**How it works today:** one address, the verifier, is allowed to call `MarkEligible(address)`. The deployer starts as the verifier. A member sends their Gno address to the verifier, who checks the Telegram account by hand and, if it qualifies, marks the address on-chain. Nothing about the Telegram account is stored on-chain, only a yes or no.
+- The Telegram verifier against the live bot, including the final marking of an address as eligible.
+- A full donor, voucher and release cycle on the live testnet, with real accounts.
+- The 4-year age check uses an estimated Telegram ID cutoff that is set in an environment variable. It is an approximation, not an official figure.
 
-**What is planned:** a small Telegram bot run by the verifier key. The member would send their address to the bot and prove they own it by signing a challenge. The bot would estimate the account's age and call `MarkEligible` if it passes. Telegram does not publish creation dates, so any such check can only estimate age, for example from the numeric user ID. **The bot is not built yet.**
+## Known issues
 
-Trust model, stated plainly: the verifier is a trusted party for eligibility. Everything else (escrow, thresholds, release, expiry) is enforced by the realm. The verifier can be handed to another address with `SetVerifier`, and a member can be removed with `RevokeEligible`.
-
-## What has been tested
-
-- **Unit tests:** `gno test .` passes. They cover the helper functions (points, expiry, threshold and deposit counting, JSON escaping).
-- **Full flow on a local `gnodev` chain:** the verifier marked a voucher eligible, an author posted a need, a donor locked 2 GNOT at 1 vouch, the voucher vouched, and the 2 GNOT moved to the author. The donor's points rose to 2.
-- **Rules that must refuse, on the local chain:** a vouch from an address that is not eligible, a second deposit on a vouch count already in use, and a reclaim before the 7 days are up. All three failed as intended.
-- **Testnet:** the realm is deployed on Onyx and answers `Render` queries (it shows an empty feed).
-- **Not yet tested on the testnet:** the full post, deposit, vouch and release flow.
+- **Realm v3 did not persist on the Onyx testnet.** The v3 realm, a v4 copy of it, and a 5-line test package were all accepted with `success:true`, but none could be read back from either public RPC host. The v2 realm, deployed on 10 December, still works. The tiny test package failing too points to the chain rather than this code. The deploy will be retried when the testnet is healthier.
+- The Onyx RPC nodes are sometimes slow or return 502 errors. The site retries and falls back to a second node.
 
 ## Run it yourself
 
-Install the Gno tools from https://docs.gno.land/builders/getting-started/ and clone the Gno source, then set `GNOROOT` to it so `gno` can find its standard library.
-
+```sh
+cd vouchpool-site
+python3 dev_server.py --mock     # sample data, no chain needed
 ```
+
+Realm tests:
+
+```sh
+cd realm
+export GNOROOT=~/gno
 gno test .
 ```
 
-For the full flow, create four throwaway keys and start a local chain with the first as deployer, so it becomes the verifier:
-
-```
-gnokey add alice && gnokey add bob && gnokey add carol && gnokey add dave
-gnodev -deploy-key alice .
-```
-
-Then, in another terminal (local module path `gno.land/r/dev/vouchpool`):
-
-```
-# alice (verifier) marks dave eligible
-gnokey maketx call -pkgpath "gno.land/r/dev/vouchpool" -func "MarkEligible" \
-  -args "<dave g1 address>" \
-  -gas-fee 1000000ugnot -gas-wanted 20000000 -chainid dev -remote http://localhost:26657 -broadcast alice
-
-# bob posts a need
-gnokey maketx call -pkgpath "gno.land/r/dev/vouchpool" -func "CreatePost" \
-  -args "Need help with rent" -args "Details here" -args "https://example.com/proof" \
-  -gas-fee 1000000ugnot -gas-wanted 20000000 -chainid dev -remote http://localhost:26657 -broadcast bob
-
-# carol deposits 2 GNOT, released at 1 vouch
-gnokey maketx call -pkgpath "gno.land/r/dev/vouchpool" -func "Deposit" \
-  -args "0" -args "1" -send "2000000ugnot" \
-  -gas-fee 1000000ugnot -gas-wanted 20000000 -chainid dev -remote http://localhost:26657 -broadcast carol
-
-# dave vouches: the deposit releases to bob
-gnokey maketx call -pkgpath "gno.land/r/dev/vouchpool" -func "Vouch" \
-  -args "0" \
-  -gas-fee 1000000ugnot -gas-wanted 20000000 -chainid dev -remote http://localhost:26657 -broadcast dave
-```
-
-## Deploy to a testnet
-
-The module path in `gnomod.toml` must match the path you deploy to. Replace the address with yours:
-
-```
-gnokey maketx addpkg \
-  -pkgpath "gno.land/r/<your g1 address>/vouchpool" -pkgdir . \
-  -gas-fee 1000000ugnot -gas-wanted 50000000 -max-deposit 10000000ugnot \
-  -chainid onyx-1 -remote https://rpc.onyx.testnets.gno.land:443 \
-  -broadcast <your key name>
-```
-
-## The website
-
-The website is plain HTML, CSS and JavaScript. It lists open needs, shows each post with its deposits on a ladder, and has forms for posting, depositing and vouching. It reads the realm through the JSON routes above and sends transactions through the Adena wallet. Each action also has a button that copies the equivalent `gnokey` command, so every step works without a wallet. The site text and the realm address live in one file, `config.js`.
-
-## Known limits
-
-- **Proof cannot be checked on-chain.** The vouch threshold and the eligible-voucher set are the defense. A group of eligible accounts that collude can still push through a fake post.
-- **Telegram account age is an estimate,** and eligibility is decided by one trusted verifier, by hand for now.
-- **No early withdrawal, by design.** A donor gets money back only after the 7 days. To allow earlier withdrawal, remove the expiry check in `Reclaim`.
-- **Adena support is untested.** The wallet buttons follow the Adena docs, but I could not test them against a real wallet. The `gnokey` command buttons are the dependable path until that is checked.
-- **Points are only a number.** They have no use yet.
-- **Testnet only.** This has not been audited and should not hold real funds.
+Deploying the realm and the site is described in `vouchpool-site/README-site.md`.
