@@ -605,6 +605,53 @@
     ]);
   }
 
+  // What the chain already knows about this author: their other needs and how they ended.
+  // It is context for the reader, not a trust score or proof that this post is real.
+  async function loadAuthorHistory(p, box) {
+    try {
+      var feed = await read("api/posts");
+      var mine = (feed.posts || []).filter(function (x) { return x.author === p.author; });
+      var others = mine.filter(function (x) { return x.id !== p.id; });
+      box.textContent = "";
+      box.appendChild(h("strong", { text: "About this author" }));
+      if (!others.length) {
+        box.appendChild(h("p", { text: "This is the first need this author has posted." }));
+      } else {
+        var shown = others.slice(0, 6);
+        var details = await Promise.all(shown.map(function (o) {
+          return read("api/post/" + o.id).then(function (r) { return r.post; }).catch(function () { return null; });
+        }));
+        var releasedCount = 0, releasedUg = 0;
+        details.forEach(function (d) {
+          if (!d) return;
+          d.deposits.forEach(function (x) { if (x.status === "released") { releasedCount++; releasedUg += x.amount; } });
+        });
+        var closed = others.filter(function (x) { return x.closed; }).length;
+        var first = Math.min.apply(null, mine.map(function (x) { return x.created; }));
+        var parts = [plural(others.length, "earlier need", "earlier needs") + ", " + closed + " closed."];
+        if (details.every(Boolean)) {
+          parts.push(releasedCount ? plural(releasedCount, "deposit", "deposits") + " released to this author, " + gnot(releasedUg) + " in total." : "No deposits released to this author yet.");
+        }
+        parts.push("First posted " + ago(first, feed.now) + ".");
+        box.appendChild(h("p", { text: parts.join(" ") }));
+        var ul = h("ul", { class: "history-list" });
+        shown.forEach(function (o, i) {
+          var d = details[i];
+          var rel = d ? d.deposits.filter(function (x) { return x.status === "released"; }).length : null;
+          ul.appendChild(h("li", {}, [
+            h("a", { href: "#/post/" + o.id, text: "#" + o.id + " " + o.title }),
+            h("span", { class: "muted", text: " " + (o.closed ? "Closed" : "Open") + (rel === null ? "" : ", " + plural(rel, "deposit", "deposits") + " released") })
+          ]));
+        });
+        box.appendChild(ul);
+        if (others.length > shown.length) box.appendChild(h("p", { class: "hint", text: "Showing the latest " + shown.length + " of " + others.length + "." }));
+      }
+      box.appendChild(h("p", { class: "hint", text: "A clean history is not proof. Check this post's proof yourself." }));
+    } catch (e) {
+      box.remove();
+    }
+  }
+
   async function viewPost(id, token) {
     app.textContent = "";
     var page = h("div", { class: "page wide" }, [h("p", { class: "muted", text: "Reading the chain…" })]);
@@ -650,6 +697,9 @@
     }
     col.appendChild(proof);
     col.appendChild(h("p", { class: "hint", text: "The chain cannot check proof. Open it, judge it, and only then vouch or give." }));
+    var history = h("div", { class: "history", "aria-live": "polite" }, [h("p", { class: "muted", text: "Checking this author's history…" })]);
+    col.appendChild(history);
+    loadAuthorHistory(p, history);
     col.appendChild(sharePanel(p));
 
     // One button each for vouching, depositing and closing. Deposit opens a small form.
@@ -662,7 +712,28 @@
     else if (isAuthor) reason = "You cannot vouch for your own post.";
     else if (!eligible) reason = "This account is not verified as a voucher yet.";
     else if (already) reason = "You have already vouched for this post.";
-    acts.appendChild(actionButtons("Vouch", "Vouch", [p.id], 0, route, { disabledReason: reason, noCmd: true, cls: "wide", done: "Vouch sent. It can take a few seconds to show up." }));
+    if (!p.closed) {
+      acts.appendChild(h("details", { class: "checks" }, [
+        h("summary", { text: "How to check this proof" }),
+        h("ul", {}, [
+          h("li", { text: "Open the proof and read it yourself. Do not rely on the headline." }),
+          h("li", { text: "Does it name the same person or situation as the post?" }),
+          h("li", { text: "Does the amount on the bill, quote or letter match what is asked?" }),
+          h("li", { text: "Is it dated recently and from a real source, such as a clinic, school or shop?" }),
+          h("li", { text: "Can you check another way, such as a call or a question to the author?" }),
+          h("li", { text: "Vouch only if you would tell a friend it is real. A vouch cannot be taken back." })
+        ])
+      ]));
+    }
+    var vouchAct = actionButtons("Vouch", "Vouch", [p.id], 0, route, { disabledReason: reason, noCmd: true, cls: "wide", done: "Vouch sent. It can take a few seconds to show up." });
+    if (!reason) {
+      var vbtn = vouchAct.querySelector(".btn");
+      var sure = h("input", { id: "sure", type: "checkbox" });
+      vbtn.disabled = true;
+      sure.addEventListener("change", function () { vbtn.disabled = !sure.checked; });
+      acts.appendChild(h("label", { class: "sure", for: "sure" }, [sure, h("span", { text: "I opened the proof and checked it against this post." })]));
+    }
+    acts.appendChild(vouchAct);
     if (me && !eligible && !isAuthor && !p.closed) acts.appendChild(h("p", { class: "hint" }, [h("a", { href: "#/verify", text: "See how to become a voucher" })]));
 
     var giveReason = p.closed ? "This post is closed."
@@ -675,6 +746,7 @@
     var dlg = h("dialog", { class: "sheet", "aria-labelledby": "give-h" });
     dlg.appendChild(h("h2", { id: "give-h", text: "Make a deposit" }));
     dlg.appendChild(h("p", { text: "Your money is locked here. It goes to the author when the post reaches your vouch count within 7 days. If it does not, you can take it back." }));
+    dlg.appendChild(h("p", { class: "hint", text: "Open and read the proof before you deposit. The chain cannot check it for you." }));
     dlg.appendChild(h("div", { class: "split" }, [
       h("div", { class: "field" }, [h("label", { for: "amt", text: "Amount in GNOT" }), amt, h("p", { class: "hint", text: "At least 1 GNOT. You earn 1 point per whole GNOT once it is released." })]),
       h("div", { class: "field" }, [h("label", { for: "thr", text: "Release at this many vouches" }), thr,
