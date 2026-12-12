@@ -59,23 +59,33 @@ The chain cannot check whether a proof is true. It sees a link or a hash. So the
 | **Proof reminder on deposits.** | The deposit form tells the donor to read the proof first. |
 | **One deposit at a time, two in total.** | Limits how much money a single fake post can collect. |
 
+### Written, waiting for the realm to be deployed
+
+These are in the v3 realm and the website, and are tested in the realm's unit tests and in a browser against sample data. They are switched on with `realmV3: true` in `config.js`, once v3 is live on the testnet.
+
+| Protection | How it works |
+|---|---|
+| **Report button** | Donors on a post and verified vouchers can report it, once each. The author cannot. Two reports freeze the post for good. |
+| **Frozen posts** | Nothing is released, no new deposit or vouch is accepted, and donors can reclaim their deposits at once instead of waiting 7 days. When every deposit is back, the post closes. |
+| **Proof fingerprint** | When posting, the author attaches the proof document. The browser computes its SHA-256 and the realm stores it. The document itself is never uploaded, and the fingerprint can never change. |
+| **Check a document** | Anyone can drop the file they were shown onto the post page and see whether it matches the author's fingerprint. |
+| **Proof link lock** | The author can fix the proof link only until the first vouch or deposit. After that the realm refuses changes, so the link cannot be swapped once people have relied on it. |
+
 ### Ideas not built yet
 
-These need realm changes and are listed in order of how much they would help:
-
-1. A challenge window of 24 to 48 hours after the vouch count is reached, during which a flag can pause the release.
-2. Flag or report by donors and vouchers, with early reclaim of deposits when a post is flagged enough times.
-3. A refundable author bond that goes to donors if the post is confirmed fake.
-4. Caps on how much a new author can receive, rising after a clean post.
-5. A rule that links the vouch count to the deposit amount.
-6. Voucher accountability, so vouchers on confirmed fake posts lose eligibility or weight.
-7. Locking the proof by committing to its hash once the first deposit or vouch arrives.
+1. A challenge window of 24 to 48 hours after the vouch count is reached, during which a report can pause the release.
+2. A refundable author bond that goes to donors if the post is confirmed fake.
+3. Caps on how much a new author can receive, rising after a clean post.
+4. A rule that links the vouch count to the deposit amount.
+5. Voucher accountability, so vouchers on confirmed fake posts lose eligibility or weight.
 
 ### What this does not solve
 
 - A convincing fake document will pass vouchers who do not look closely.
 - Someone with several old Telegram accounts could still run fake vouches. The one-account-per-wallet rule stops reuse, not many accounts.
-- A fraud only becomes visible after the money has moved, because v2 has no flagging or delay.
+- Two people with eligible accounts could report an honest post and freeze it. There is no appeal yet.
+- Reports can only stop money that has not moved. Without a challenge window, a deposit is released the moment the vouch count is reached.
+- On the deployed v2 realm there are no reports and no fingerprint. The proof link is only visible, not committed.
 
 Blupool is a testnet project. It should not hold real funds without the protections above.
 
