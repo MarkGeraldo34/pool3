@@ -28,5 +28,5 @@ window.VOUCHPOOL_CONFIG = {
 
   // Where people go to get verified as a voucher, for example a link to your
   // Telegram bot like "https://t.me/YourBotName". Leave empty until it exists.
-  verifierUrl: "https://t.me/Vouchpool_bot"
+  verifierUrl: ""
 };
