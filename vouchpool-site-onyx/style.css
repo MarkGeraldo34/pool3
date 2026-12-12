@@ -1,3 +1,7 @@
+/* Fonts are served from this site (see /fonts), so they load without any third party. */
+@font-face { font-family: "DM Sans"; src: url("fonts/dm-sans.woff2") format("woff2"); font-weight: 100 1000; font-style: normal; font-display: swap; }
+@font-face { font-family: "Bricolage Grotesque"; src: url("fonts/bricolage-grotesque.woff2") format("woff2"); font-weight: 200 800; font-style: normal; font-display: swap; }
+
 /* Vouch Pool. Indigo (resist-dyed cloth) and ochre, kept from the first version. */
 
 :root {
@@ -282,7 +286,6 @@ textarea { min-height: 150px; resize: vertical; }
 .toast { background: var(--ink); color: var(--bg); padding: 12px 16px; border-radius: 12px; max-width: 520px; pointer-events: auto; box-shadow: var(--shadow); }
 .toast.bad { background: var(--danger); color: #fff; }
 
-footer { max-width: 1080px; margin: 0 auto; padding: 28px 16px 40px; color: var(--muted); font-size: 0.88rem; overflow-wrap: anywhere; }
 
 .phrase { font-family: ui-monospace, Menlo, Consolas, monospace; word-spacing: 0.35em; line-height: 1.8; padding: 0.8rem 1rem; background: var(--sunk); border: 1.5px dashed var(--muted); border-radius: 12px; overflow-wrap: anywhere; user-select: all; }
 .panel .muted { overflow-wrap: anywhere; }
@@ -338,3 +341,19 @@ dialog.sheet > .btn.ghost { margin-top: 10px; }
 
 /* Form controls use the body font instead of the browser default */
 input, textarea, select, button { font-family: var(--body); }
+
+/* ---- Footer ---- */
+.site-foot { --foot-bg: #141b3a; --foot-ink: #e7e9f8; --foot-muted: #a9b1db; --foot-line: rgba(255, 255, 255, 0.14);
+  max-width: none; margin: 48px 0 0; padding: 0; background: var(--foot-bg); color: var(--foot-ink); font-size: 0.95rem; border-top: 4px solid var(--ochre); overflow-wrap: normal; }
+@media (prefers-color-scheme: dark) { .site-foot { --foot-bg: #090d24; } }
+.foot-inner { max-width: 1080px; margin: 0 auto; padding: 40px 16px 28px; display: grid; gap: 32px; }
+@media (min-width: 760px) { .foot-inner { grid-template-columns: 1.6fr 1fr 1fr; gap: 48px; padding: 48px 16px 32px; } }
+.foot-logo { display: inline-flex; align-items: center; gap: 10px; font: 800 1.35rem/1 var(--display); color: #fff; text-decoration: none; letter-spacing: -0.02em; }
+.foot-brand p { margin: 14px 0 0; color: var(--foot-muted); max-width: 40ch; line-height: 1.55; }
+.foot-col { display: grid; gap: 4px; align-content: start; }
+.foot-col h2 { font: 700 1rem/1.2 var(--display); color: #fff; margin: 0 0 8px; }
+.foot-col a { color: var(--foot-muted); text-decoration: none; padding: 5px 0; width: fit-content; }
+.foot-col a:hover, .foot-col a:focus-visible { color: var(--ochre); text-decoration: underline; text-underline-offset: 4px; }
+.foot-base { max-width: 1080px; margin: 0 auto; padding: 18px 16px 28px; border-top: 1px solid var(--foot-line); display: grid; gap: 6px; color: var(--foot-muted); font-size: 0.85rem; }
+.foot-base p { margin: 0; max-width: 80ch; }
+.foot-realm { overflow-wrap: anywhere; opacity: 0.85; }

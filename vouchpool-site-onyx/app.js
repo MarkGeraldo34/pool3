@@ -929,8 +929,8 @@
   // ------------------------------------------------------------------- boot
 
   function boot() {
-    document.getElementById("foot").textContent =
-      "Realm: " + C.realm + ". Chain: " + C.chainId + ". Your key signs actions on this device. The site never holds your money.";
+    var fr = document.getElementById("foot-realm");
+    if (fr) fr.textContent = C.realm + " on " + C.chainId;
     drawWallet();
     resume().then(function () { drawWallet(); route(); });
     // A link like t.me/<bot>?startapp=post_7 opens that post inside Telegram.
